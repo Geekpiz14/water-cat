@@ -1,16 +1,47 @@
 'use strict';
 // ================= build scene from loaded assets =================
 let kitchenRoot = null, cupObj = null;
+// the bowl model has a flat disc closing its mouth: remove it so the cat can walk in and be seen inside
+function openBowlMouth(kitchen) {
+  const o = kitchen.getObjectByName('Props');
+  if (!o || !o.isMesh || !o.geometry.index) return;
+  const g = o.geometry, pos = g.attributes.position, idx = g.index, mw = o.matrixWorld;
+  const v = new THREE.Vector3(), cap = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+    const dx = v.x - BOWL_X, dz = v.z - BOWL_Z, p = dx * BOWL_UX + dz * BOWL_UZ, lat = dx * BOWL_VX + dz * BOWL_VZ;
+    cap[i] = Math.hypot(lat, v.y - BOWL_AXIS_Y) < 0.080 && ((p > 0.050 && p < 0.062) || (p > 0.070 && p < 0.080)) ? 1 : 0;   // on the two cap discs closing the bowl's mouth
+  }
+  const keep = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+    if (cap[a] && cap[b] && cap[c]) continue;
+    keep.push(a, b, c);
+  }
+  g.setIndex(keep);
+  g.computeBoundingSphere();
+  // the model is an open tube at the back too: close it with a disc in the inner surface's colour
+  const N = 24, R = 0.078, pr = -0.0715, pts = [], uvs = [], bi = [];
+  const put = (lat, y) => { pts.push(BOWL_X + BOWL_UX * pr + BOWL_VX * lat, y, BOWL_Z + BOWL_UZ * pr + BOWL_VZ * lat); uvs.push(0.41, 0.69); };
+  put(0, BOWL_AXIS_Y);
+  for (let i = 0; i <= N; i++) { const a = Math.PI * 2 * i / N; put(Math.cos(a) * R, BOWL_AXIS_Y + Math.sin(a) * R); }
+  for (let i = 1; i <= N; i++) bi.push(0, i, i + 1);
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  bg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  bg.setIndex(bi);
+  kitchen.add(new THREE.Mesh(bg, o.material));
+}
 function build(C, kg, cg, mg) {
   B = C.bounds;
   for (const b of C.boxes) {
     const r = b.rotY || 0;   // radians, same sense as three.js rotation.y (checked against work/kitchen/colliders_top.png)
     boxes.push({ x: b.x, z: b.z, hw: b.w / 2, hd: b.d / 2, c: Math.cos(r), s: Math.sin(r), br: Math.hypot(b.w, b.d) / 2 });
   }
-  for (const c of C.circles) circles.push({ x: c.x, z: c.z, r: c.r, glass: false, leg: /Leg\d+$/.test(c.name || '') });
+  for (const c of C.circles) circles.push({ x: c.x, z: c.z, r: c.r, glass: false, leg: /Leg\d+$/.test(c.name || ''), trash: c.name === 'trashCan', bowl: c.name === 'catBowl' });
   const P = C.points;
   glassX = P.glass[0]; glassZ = P.glass[1];
-  circles.push({ x: glassX, z: glassZ, r: GLASS_R, glass: true });
+  circles.push({ x: glassX, z: glassZ, r: GLASS_R, glass: true, trash: false, bowl: false });
   catSpawnX = P.catSpawn[0]; catSpawnZ = P.catSpawn[1];
   mouseSpawnX = P.mouseSpawn[0]; mouseSpawnZ = P.mouseSpawn[1];
   phi0 = Math.atan2(P.camRefTarget[2] - P.camRefPos[2], P.camRefTarget[0] - P.camRefPos[0]);
@@ -33,6 +64,7 @@ function build(C, kg, cg, mg) {
     }
   });
   kitchen.updateMatrixWorld(true);
+  openBowlMouth(kitchen);
   kitchen.traverse(o => { o.matrixAutoUpdate = false; });
   cupObj = kitchen.getObjectByName('GlassCup');
   scene.add(kitchen);
@@ -91,6 +123,7 @@ function build(C, kg, cg, mg) {
   // jelly liquid + eyes inside the glass
   const lg = new THREE.CylinderGeometry(0.0287, 0.0268, 1, 28, 1); lg.translate(0, 0.5, 0);
   const liqMat = jelly.clone(); liqMat.onBeforeCompile = jelly.onBeforeCompile; liqMat.envMapIntensity = 0.18; liqMat.color.setHex(0x040203);   // same program, darker: reads black, not grey-brown
+  skinMats.push({ m: liqMat, jc: 0x040203, wc: 0x1c70b8, je: 0.18, we: 0.55 });   // liquid in the glass follows the cat skin
   liquid = new THREE.Mesh(lg, liqMat); liquid.position.set(glassX, LIQ_BASE, glassZ); liquid.scale.y = 0.001;
   liquid.visible = false; scene.add(liquid);
   const eg = new THREE.CylinderGeometry(EYE_R, EYE_R, EYE_H, 12, 1, true, -EYE_W / EYE_R / 2, EYE_W / EYE_R);
@@ -122,15 +155,15 @@ function resetAbilities() {
   for (let i = 0; i < BL_N; i++) sb[i].alive = false;
   loopOff('slither', 0.1); loopOff('ice', 0.1);
   clearParticles();
-  cat.sy = cat.sxz = cat.sz = cat.chest = 1; cat.pitch = cat.roll = cat.pz = 0; cat.jA = 0; cat.hid = false; cat.ab = -1;
+  cat.sy = cat.sxz = cat.sz = cat.chest = 1; cat.pitch = cat.roll = cat.pz = 0; cat.jA = 0; cat.hid = false; cat.bowl = false; cat.ab = -1;
   cat.vx = cat.vz = 0; cat.back = false;
   for (const m of mice) m.decoy = -1;
-  S.splitCd = 0; spot.kind = 0; spot.i = -1;
+  S.splitCd = 0; S.boost = 0; spot.kind = 0; spot.i = -1;
   if (catModel) catModel.position.set(0, 0, 0);
   if (chestBone) chestBone.position.y = chestRestY;
   fx.dim = fx.eg = fx.ei = 0;
 }
-function resetWorld() {
+function resetWorld(keepMice) {
   resetAbilities();
   cat.p.set(catSpawnX, 0, catSpawnZ);
   cat.yaw = cat.tYaw = Math.atan2(Math.cos(phi0), Math.sin(phi0));   // facing away from the back-view camera
@@ -140,20 +173,22 @@ function resetWorld() {
   catRoot.rotation.set(0, cat.yaw, 0);
   catAnim.snap('Idle');
   fx.liq = 0; fx.eyes = 0;
-  // the stage's pack of mice comes out of the hole together
-  const n = clamp(S.mouseCount || 1, 1, MAX_MICE);
-  for (let i = 0; i < MAX_MICE; i++) {
-    const m = mice[i];
-    m.active = i < n;
-    if (m.root) m.root.visible = m.active;
-    if (m.sh) m.sh.visible = m.active;
-    if (!m.active) continue;
-    const sp = mouseSpawns.length ? mouseSpawns[i % mouseSpawns.length] : { x: mouseSpawnX, z: mouseSpawnZ };
-    m.p.set(sp.x, 0, sp.z); m.y = floorH(m.p.x, m.p.z);
-    m.yaw = Math.atan2(cat.p.x - m.p.x, cat.p.z - m.p.z) + Math.PI;
-    m.speed = 0; m.s = 'pause'; m.t = 0; m.wait = 1.0 + i * 0.35 + Math.random() * 0.6; m.wn = m.wi = 0;
-    m.lost = 0; m.hunt = false; m.unreach = 0; m.ignore = 0; m.decoy = -1; m.replan = 0; m.sq = 3 + Math.random() * 5; m.sn = 0.4; m.dist = 9;
-    if (m.anim) m.anim.snap('Sniff');
+  // the stage's pack of mice comes out of the hole together; on respawn (keepMice) they stay where they are
+  if (!keepMice) {
+    const n = clamp(S.mouseCount || 1, 1, MAX_MICE);
+    for (let i = 0; i < MAX_MICE; i++) {
+      const m = mice[i];
+      m.active = i < n;
+      if (m.root) m.root.visible = m.active;
+      if (m.sh) m.sh.visible = m.active;
+      if (!m.active) continue;
+      const sp = mouseSpawns.length ? mouseSpawns[i % mouseSpawns.length] : { x: mouseSpawnX, z: mouseSpawnZ };
+      m.p.set(sp.x, 0, sp.z); m.y = floorH(m.p.x, m.p.z);
+      m.yaw = Math.atan2(cat.p.x - m.p.x, cat.p.z - m.p.z) + Math.PI;
+      m.speed = 0; m.s = 'pause'; m.t = 0; m.wait = 1.0 + i * 0.35 + Math.random() * 0.6; m.wn = m.wi = 0;
+      m.lost = 0; m.hunt = false; m.unreach = 0; m.ignore = 0; m.decoy = -1; m.replan = 0; m.sq = 3 + Math.random() * 5; m.sn = 0.4; m.dist = 9;
+      if (m.anim) m.anim.snap('Sniff');
+    }
   }
   S.grace = GRACE;
   applyTransforms();
@@ -247,7 +282,7 @@ function updateCaught(dt) {
   }
   if (!S.respawned) {
     S.respawned = true;
-    resetWorld();   // cat, mice and camera are back at the start; the cold jelly keeps the reform smooth
+    resetWorld(true);   // cat and camera are back at the start; the mice keep their positions; the cold jelly keeps the reform smooth
     for (let i = 0; i < BL_N; i++) sb[i].alive = false;
     bl.on = true; bl.r = PUD_R; bl.h = PUD_H; bl.x = cat.p.x; bl.z = cat.p.z; bl.y = cat.y + 0.0004; bl.rot = 0; bl.sx = 1; bl.sz = 1;
     cat.vis = true; cat.sy = 0.14; cat.sxz = 1.6; cat.jA = 0;

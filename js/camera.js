@@ -8,7 +8,7 @@ function camClip(px, pz, dx, dz, maxD) {
   for (let i = 0; i < boxes.length; i++) { const tb = rayBox(boxes[i], px, pz, dx, dz, CAM_PAD); if (tb > 0 && tb < t) t = tb; }
   for (let i = 0; i < circles.length; i++) {
     const c = circles[i];
-    if (c.r < 0.05) continue;
+    if (c.r < 0.05 || (c.trash && (cat.s === 'trash' || cat.s === 'trashIn' || cat.s === 'trashOut')) || (c.bowl && cat.s === 'free' && bowlIn(cat.p.x, cat.p.z))) continue;   // hiding in the can or the bowl: orbit outside it
     const tc = rayCircle(c, px, pz, dx, dz, CAM_PAD);
     if (tc > 0 && tc < t) t = tc;
   }
@@ -42,14 +42,17 @@ function catLift() {   // camera rises with the cat onto a stool rung
   if (cat.s === 'perch') return cat.y;
   if (cat.s === 'stretchUp') return Math.max(cat.y, PERCH_Y * 0.55 * smooth(0.1, 0.5, cat.t));   // frame the middle of the stretch early
   if (cat.s === 'drop') return Math.max(0, cat.y);
+  if (cat.s === 'trashIn' || cat.s === 'trashOut') return Math.max(0, cat.y) * 0.8;   // follow the hop in and out of the can
   if (CAM_FOLLOW_STATES.has(cat.s)) return Math.max(0, cat.y);   // any hop or table top: keep the cat in frame vertically
   return 0;
 }
-let eyeInGlass = false;
+let eyeInGlass = false, eyeInTrash = false;
 function eyePoint(out) {   // first person: where the cat's eyes are right now
   const s = cat.s;
   eyeInGlass = s === 'hidden' || (s === 'dive' && fx.liq > 0.5) || (s === 'exit' && cat.t < 0.12);
   if (eyeInGlass) return out.set(glassX, 0.03, glassZ);
+  eyeInTrash = s === 'trash' || (s === 'trashIn' && cat.t > 0.35) || (s === 'trashOut' && cat.t < 0.2);
+  if (eyeInTrash) return out.set(TRASH_X, TRASH_H - 0.005, TRASH_Z);   // peeking over the rim
   if (s === 'puddle' || (s === 'puddleIn' && cat.t > 0.35) || (s === 'puddleOut' && cat.t < 0.15) ||
       (s === 'gapIn' && cat.t > 0.35) || (s === 'gapOut' && cat.t < 0.4) || (s === 'iceIn' && cat.t > 0.35 && cat.t < 1.02)) {
     const fy = surfH(cat.p.x, cat.p.z, cat.y);
@@ -74,17 +77,23 @@ function updateCamera(dt, snap) {
   // follow point
   let fxp = cat.p.x, fzp = cat.p.z;
   const tun = gapCamPoint();
+  const trashCam = cat.s === 'trash' || (cat.s === 'trashIn' && cat.t > 0.35) || (cat.s === 'trashOut' && cat.t < 0.3);
+  const bowlCam = cat.s === 'free' && bowlIn(cat.p.x, cat.p.z);
   if (tun) { const q = cat.s === 'gap' ? tp : null; const nx = q ? q.nx : mouths[cat.ab].nx, nz = q ? q.nz : mouths[cat.ab].nz; fxp += nx * 0.11; fzp += nz * 0.11; }
-  // tunnel assist: look at the plinth face while the cat travels underneath
-  cam.as += ((tun && !V.fp ? 1 : 0) - cam.as) * (snap ? 1 : damp(2.2, dt));
+  // tunnel assist: look at the plinth face while the cat travels underneath; trash assist: frame the can from the open room side
+  cam.as += (((tun || trashCam || bowlCam) && !V.fp ? 1 : 0) - cam.as) * (snap ? 1 : damp(2.2, dt));
   if (tun) { const q = cat.s === 'gap' ? tp : mouths[cat.ab]; cam.asPhi = Math.atan2(-q.nz, -q.nx); }
+  else if (trashCam) cam.asPhi = -0.72;   // front-left of the can: clear of the pedal and the cabinets
+  else if (bowlCam) cam.asPhi = Math.atan2(-BOWL_UZ, -BOWL_UX);   // in the bowl: look in through its mouth
   // third person: orbit around the follow point
   const baseEl = Math.atan2(V.h - V.l, V.d), baseR = Math.hypot(V.d, V.h - V.l);
   const tPhi = phi0 + cam.tpO + wrapA(cam.asPhi - (phi0 + cam.tpO)) * cam.as;
-  const tl = V.l + (cat.s === 'hidden' ? 0.012 : 0) + ((cat.s === 'dive' || cat.s === 'exit') ? Math.max(0, cat.y - surfH(cat.p.x, cat.p.z, cat.y)) * cat.k * 0.6 : 0);
+  const tl = V.l + (cat.s === 'hidden' ? 0.012 : 0) + ((cat.s === 'dive' || cat.s === 'exit') ? Math.max(0, cat.y - surfH(cat.p.x, cat.p.z, cat.y)) * cat.k * 0.6 : 0) + (bowlCam ? 0.05 : 0);
   // stretching up a stool leg (or dropping down it): step back so the whole long taffy cat is in frame
   cam.sf += (((cat.s === 'stretchUp' || cat.s === 'drop') ? 1 : 0) - cam.sf) * (snap ? 1 : damp(8, dt));
-  const tR = lerp(baseR, 0.3, cam.as) + 0.13 * cam.sf, tEl = lerp(baseEl, 0.2, cam.as) + 0.12 * cam.sf;
+  cam.tsf += ((trashCam ? 1 : 0) - cam.tsf) * (snap ? 1 : damp(8, dt));   // hiding in the can: step back and up so the whole can is in frame
+  cam.bsf += ((bowlCam ? 1 : 0) - cam.bsf) * (snap ? 1 : damp(8, dt));   // in the bowl: step back and up so the bowl is in frame
+  const tR = lerp(baseR, 0.3, cam.as) + 0.13 * cam.sf + 0.17 * cam.tsf + 0.12 * cam.bsf, tEl = lerp(baseEl, 0.2, cam.as) + 0.12 * cam.sf + 0.16 * cam.tsf + 0.10 * cam.bsf;
   cam.lift += (catLift() - cam.lift) * (snap ? 1 : damp(6 + 4 * cam.sf, dt));   // follow hops and drops closely, so the cat does not snap up and down on screen
   if (snap) { cam.bphi = tPhi; cam.bel = tEl; cam.R = tR; cam.l = tl; cam.px = fxp; cam.pz = fzp; }
   else {
@@ -111,7 +120,7 @@ function updateCamera(dt, snap) {
   tpLook.set(cam.px + fx_ * ah, cam.l + cam.lift, cam.pz + fz_ * ah);
   // first person: the cat's eyes, gentle smoothing and a very small bob on the footfalls
   eyePoint(tmpV3);
-  if (!eyeInGlass) { tmpV2.copy(tmpV3); collide(tmpV2, 0.006); tmpV3.x = tmpV2.x; tmpV3.z = tmpV2.z; }   // never inside a wall (the glass is the one place it may be)
+  if (!eyeInGlass && !eyeInTrash && !(cat.s === 'free' && bowlIn(cat.p.x, cat.p.z))) { tmpV2.copy(tmpV3); collide(tmpV2, 0.006); tmpV3.x = tmpV2.x; tmpV3.z = tmpV2.z; }   // never inside a wall (the glass, the can and the bowl are the places it may be)
   // from inside the glass its own walls would only show as blown-out reflections a few cm away: the tint overlay stands in for them
   if (cupObj) cupObj.visible = !(eyeInGlass && cam.fpw > 0.5);
   if (snap || cam.fpw === 0) { cam.ex = tmpV3.x; cam.ey = tmpV3.y; cam.ez = tmpV3.z; }

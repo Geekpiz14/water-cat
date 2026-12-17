@@ -26,7 +26,8 @@
     if (w !== lastW) { lastW = w; lb.style.width = w; }
   }
   async function fetchBuf(name) {
-    const res = await fetch(name);
+    // colliders.json has no hash in its URL: version it so a recalculated collider set is never served stale from cache
+    const res = await fetch(name === 'colliders.json' ? name + '?v=2' : name);
     if (!res.ok) {
       if (OPTIONAL[name]) { got[name] = tot[name] = 0; setBar(); return null; }
       throw new Error(name + ' ' + res.status);

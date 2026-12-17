@@ -62,18 +62,18 @@ function updateLife(dt) {
 }
 function updateFree(dt) {
   let target = 0;
-  const fp = VIEWS[viewI].fp;
+  const fp = VIEWS[viewI].fp, bm = S.boost > 0 ? SNIFF_SPEED : 1;   // bowl sniff: temporary speed boost
   if (fp) {
     fpTurn(dt);
     if (inp.on) {
       cat.dx = inp.x; cat.dz = inp.z; cat.back = inp.back; cat.runI = inp.run && !inp.back;
-      target = (inp.back ? FP_BACK : inp.run ? CAT_RUN : CAT_WALK) * Math.min(1, Math.abs(inp.fwd) * (inp.joy ? 1.25 : 1));
+      target = (inp.back ? FP_BACK : inp.run ? CAT_RUN : CAT_WALK) * Math.min(1, Math.abs(inp.fwd) * (inp.joy ? 1.25 : 1)) * bm;
     }
   } else {
     cat.back = false;
     if (inp.on) {
       cat.dx = inp.x; cat.dz = inp.z; cat.runI = inp.run;
-      target = inp.run ? CAT_RUN : CAT_WALK; cat.tYaw = Math.atan2(inp.x, inp.z);
+      target = (inp.run ? CAT_RUN : CAT_WALK) * bm; cat.tYaw = Math.atan2(inp.x, inp.z);
     }
     const dyaw = wrapA(cat.tYaw - cat.yaw);
     cat.yaw = wrapA(cat.yaw + dyaw * damp(CAT_TURN, dt));
@@ -82,8 +82,8 @@ function updateFree(dt) {
   if (target > 0 || cat.speed <= 0) cat.dec = Math.max(CAT_DECEL_WALK, cat.speed / CAT_STOP_TIME);   // natural stop over ~0.25 s
   cat.speed += clamp(target - cat.speed, -cat.dec * dt, CAT_ACCEL * dt);
   if (cat.speed > 0) {
-    cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, cat.y > LEG_SKIP_Y);
-    if (surfH(cat.p.x, cat.p.z, cat.y) < cat.y - STEP_UP) { startFall(); return; }   // walked off a table or chair
+    cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, cat.y > LEG_SKIP_Y, true); bowlClamp(cat.p);
+    if (!(bowlSurfH(cat.p.x, cat.p.z) > 0.0005) && surfH(cat.p.x, cat.p.z, cat.y) < cat.y - STEP_UP) { startFall(); return; }   // walked off a table or chair (the bowl's inner floor is walkable)
   }
   if (cat.speed < 0.004 && !inp.on) cat.back = false;
   const an = catAnim.name, turning = fp && inp.turn !== 0;
@@ -96,7 +96,12 @@ function updateFree(dt) {
     else if (an === 'Dive') catAnim.play('Idle', 0.2);
     if (cat.speed < 0.002 && S.state === 'play') updateLife(dt);
   }
-  cat.y += (surfH(cat.p.x, cat.p.z, cat.y) - cat.y) * damp(20, dt);
+  // walk-in bowl: through the mouth and onto the inner floor; inside = hidden from mice and the bowl mission is done
+  const bs = bowlSurfH(cat.p.x, cat.p.z);
+  cat.y += ((bs > 0.0005 ? Math.max(bs, floorH(cat.p.x, cat.p.z)) : surfH(cat.p.x, cat.p.z, cat.y)) - cat.y) * damp(bs > 0.0005 ? 22 : 20, dt);
+  const bp = bowlProj(cat.p.x, cat.p.z), bl = bowlLat(cat.p.x, cat.p.z);
+  cat.bowl = bp < BOWL_MOUTH - 0.012 && bp > -BOWL_CAV && Math.abs(bl) < 0.05 && cat.y < 0.06;
+  if (cat.bowl) { cat.hid = true; abilityUsed('bowl'); }
 }
 function startJump() {   // Space: hop from the floor, keeping the current walking speed and heading
   if (S.state !== 'play') return;
@@ -113,8 +118,8 @@ function updateJump(dt) {
   if (inp.on) { cat.dx = inp.x; cat.dz = inp.z; }   // steer in the air
   if (VIEWS[viewI].fp) fpTurn(dt);
   else { if (inp.on) cat.tYaw = Math.atan2(cat.dx, cat.dz); turnCat(dt, CAT_TURN); }
-  if (cat.speed > 0) { cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, Math.max(cat.jy0, cat.y) > LEG_SKIP_Y); }
-  const fl = surfH(cat.p.x, cat.p.z, cat.jy0);
+  if (cat.speed > 0) { cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, Math.max(cat.jy0, cat.y) > LEG_SKIP_Y, true); bowlClamp(cat.p); }
+  const fl = Math.max(surfH(cat.p.x, cat.p.z, cat.jy0), bowlSurfH(cat.p.x, cat.p.z));
   if (t < JUMP_TA) {
     // anticipation crouch on the floor, no lift yet (the Jump clip dips here in step with it)
     const c = Math.sin(Math.PI * 0.5 * t / JUMP_TA);
@@ -153,11 +158,11 @@ function updateFall(dt) {
   if (!cat.landed) {
     // gravity from rest: the first moments hang, then the drop speeds up every frame
     cat.vy -= FALL_G * dt; cat.y += cat.vy * dt;
-    if (cat.speed > 0) { cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, cat.y > LEG_SKIP_Y); }
+    if (cat.speed > 0) { cat.p.x += cat.dx * cat.speed * dt; cat.p.z += cat.dz * cat.speed * dt; collide(cat.p, CAT_R, cat.y > LEG_SKIP_Y, true); bowlClamp(cat.p); }
     cat.speed = Math.max(0, cat.speed - 0.9 * dt);
     const k = clamp(-cat.vy / 2.6, 0, 1);                  // jelly stretches a little as the drop gets faster
     cat.sy = 1 + 0.24 * k; cat.sxz = 1 - 0.08 * k;
-    const g = surfH(cat.p.x, cat.p.z, cat.y);
+    const g = Math.max(surfH(cat.p.x, cat.p.z, cat.y), bowlSurfH(cat.p.x, cat.p.z));
     if (cat.y <= g) {
       cat.y = g; sndCat('land', 0.7); jiggle(0.2);
       if (-cat.vy > SPLAT_V) { startSplat(); return; }   // a hard fall bursts into a slime puddle
@@ -254,7 +259,7 @@ function updateLadder(dt) {
   if (inp.on && down < -0.5 && !lad.lock) { lad.lock = true; ladHop(-1); }
 }
 function updateCat(dt) {
-  cat.hid = false;
+  cat.hid = false; cat.bowl = false;
   if (cat.jA > 0) { cat.jT += dt; if (cat.jT > 1.2) cat.jA = 0; }
   switch (cat.s) {
     case 'free': updateFree(dt); break;
@@ -302,6 +307,9 @@ function updateCat(dt) {
     case 'iceIn': case 'ice': case 'iceOut': updateIce(dt); break;
     case 'splitIn': case 'split': case 'splitOut': updateSplitCat(dt); break;
     case 'stretchUp': case 'perch': case 'drop': updateStretch(dt); break;
+    case 'sniff': updateSniff(dt); break;
+    case 'trashIn': case 'trash': case 'trashOut': updateTrash(dt); break;
+    case 'underIn': case 'under': case 'underOut': updateUnder(dt); break;
   }
   const wk = catAnim.acts.Walk, rn = catAnim.acts.Run;
   wk.a.timeScale = (cat.back ? -1 : 1) * CAT_WALK_TS * clamp(cat.speed / CAT_WALK, cat.back ? 0.45 : 0.75, 1.6);
@@ -681,6 +689,127 @@ function updateSplitCat(dt) {
   cat.hid = t < 0.12;
   if (once(0.32, 1)) jiggle(0.18);
   if (t >= 0.42) { setState('free'); cat.k = 1; b.alive = false; }
+}
+
+// ---------- bowl sniff (temporary speed boost), hide in the trash can, hide under the sideboard ----------
+function startSniffBowl() {
+  setState('sniff'); cat.speed = 0; cat.life = 0; cat.lifeStage = 0;
+  cat.tYaw = Math.atan2(BOWL_X - cat.p.x, BOWL_Z - cat.p.z);
+  catAnim.play('Sit', 0.2, true, catAnim.acts.Sit.dur);
+  snd('sniff', 0.75, BOWL_X, 0.03, BOWL_Z);
+}
+function updateSniff(dt) {
+  cat.t += dt;
+  turnCat(dt, 12);
+  if (cat.t > 0.3 && Math.random() < dt * 7) {
+    const a = Math.random() * Math.PI * 2, r = BOWL_R * (0.35 + Math.random() * 0.4);
+    emit(2, BOWL_X + Math.cos(a) * r, 0.04 + Math.random() * 0.02, BOWL_Z + Math.sin(a) * r, 0, 0.012, 0, 0.006, 0.003, 0.5, 1, 0.86, 0.6, 0.9, 0, 0);
+  }
+  if (once(0.7, 1)) snd('sniff', 0.6, BOWL_X, 0.03, BOWL_Z, 1.08);
+  if (cat.t >= 1.5) {
+    setState('free'); cat.life = 0; cat.lifeStage = 0; abilityUsed('sniff');
+    S.boost = SNIFF_BOOST;   // the smell of food: faster for a while
+    snd('shimmer', 0.4, cat.p.x, cat.y + 0.03, cat.p.z, 1.5);
+    catAnim.play('Idle', 0.25);
+  }
+}
+function startTrashIn() {
+  setState('trashIn'); cat.speed = 0; cat.life = 0; cat.lifeStage = 0;
+  cat.x0 = cat.p.x; cat.z0 = cat.p.z; cat.y0 = cat.y;
+  cat.tYaw = Math.atan2(TRASH_X - cat.p.x, TRASH_Z - cat.p.z);
+  catAnim.play('Jump', 0.08, true, 0, catAnim.acts.Jump.dur / 0.55);
+  sndCat('jump', 0.55);
+}
+function startTrashOut() {
+  let dx, dz;
+  if (VIEWS[viewI].fp) { dx = Math.sin(cat.yaw); dz = Math.cos(cat.yaw); }
+  else { dx = -Math.cos(cam.phi); dz = -Math.sin(cam.phi); }
+  const base = Math.atan2(dx, dz);
+  let lx = TRASH_X, lz = TRASH_Z;
+  for (let i = 0; i < 12; i++) {
+    const a = base + (i === 0 ? 0 : ((i + 1) >> 1) * ((i & 1) ? 1 : -1) * 0.5236);
+    lx = TRASH_X + Math.sin(a) * (TRASH_R + 0.055); lz = TRASH_Z + Math.cos(a) * (TRASH_R + 0.055);
+    tmpV.set(lx, 0, lz); collide(tmpV, CAT_R);
+    if (Math.hypot(tmpV.x - lx, tmpV.z - lz) < 0.002) break;
+  }
+  cat.lx = lx; cat.lz = lz; setState('trashOut'); cat.vis = true; cat.k = 0.28;
+  cat.p.x = TRASH_X; cat.p.z = TRASH_Z; cat.y = 0.30;
+  cat.yaw = cat.tYaw = Math.atan2(lx - TRASH_X, lz - TRASH_Z);
+  cat.dx = Math.sin(cat.yaw); cat.dz = Math.cos(cat.yaw); cat.speed = 0;
+  catAnim.play('Jump', 0.06, true, 0.15, 0.85);
+  snd('whoosh', 0.4, TRASH_X, 0.25, TRASH_Z, 1.5);
+}
+function updateTrash(dt) {
+  cat.t += dt;
+  const t = cat.t;
+  if (cat.s === 'trashIn') {
+    const u = clamp(t / 0.55, 0, 1), e = smooth(0, 1, u);
+    cat.p.x = lerp(cat.x0, TRASH_X, e); cat.p.z = lerp(cat.z0, TRASH_Z, e);
+    cat.y = lerp(cat.y0, 0.30, e) + 4 * 0.15 * u * (1 - u);
+    cat.k = 1 - 0.72 * smooth(0.5, 0.95, u); cat.vis = u < 0.85; cat.hid = u > 0.35;
+    if (u >= 1) {
+      setState('trash'); cat.vis = false; cat.k = 1; cat.p.x = TRASH_X; cat.p.z = TRASH_Z; cat.y = 0; cat.hid = true;
+      abilityUsed('trash'); snd('pop', 0.5, TRASH_X, 0.2, TRASH_Z);
+    }
+    return;
+  }
+  if (cat.s === 'trash') {
+    cat.hid = true; cat.vis = false; cat.p.x = TRASH_X; cat.p.z = TRASH_Z; cat.y = 0; cat.speed = 0;
+    fpTurn(dt);
+    if (!inp.joy) cat.joyArmed = true;
+    else if (cat.joyArmed && inp.on) startTrashOut();
+    return;
+  }
+  // trashOut: hop out of the can and land beside it
+  const u = clamp(t / 0.55, 0, 1), e = smooth(0, 1, u), fl = floorH(cat.lx, cat.lz);
+  cat.vis = true; cat.k = 0.28 + 0.72 * smooth(0, 0.55, u);
+  cat.p.x = lerp(TRASH_X, cat.lx, e); cat.p.z = lerp(TRASH_Z, cat.lz, e);
+  cat.y = lerp(0.30, fl, e) + 4 * 0.14 * u * (1 - u);
+  cat.hid = u < 0.5;
+  if (u >= 1) {
+    setState('free'); cat.k = 1; cat.y = fl; cat.life = 0; cat.lifeStage = 0;
+    sndCat('land', 0.65); jiggle(0.1);
+    emitDrops(cat.p.x, cat.y + 0.01, cat.p.z, 3, 0.1, 0.2, 0.02, 0.012, 0.01, 0.0035);
+  }
+}
+function startUnderIn() {
+  setState('underIn'); cat.speed = 0; cat.life = 0; cat.lifeStage = 0;
+  cat.x0 = cat.p.x; cat.z0 = cat.p.z; cat.hz = clamp(cat.z0, UNDER_Z0 + 0.06, UNDER_Z1 - 0.06);
+  cat.tYaw = Math.PI / 2;   // face into the sideboard (+x)
+  catAnim.play('Idle', 0.15);
+  snd('whoosh', 0.3, cat.p.x, 0.02, cat.p.z, 1.7);
+}
+function startUnderOut() {
+  tmpV.set(UNDER_X0 - 0.10, 0, clamp(cat.hz, UNDER_Z0, UNDER_Z1)); collide(tmpV, CAT_R);
+  cat.lx = tmpV.x; cat.lz = tmpV.z;
+  setState('underOut'); cat.vis = true;
+  cat.yaw = cat.tYaw = -Math.PI / 2;   // face out of the sideboard (-x)
+  catAnim.play('Idle', 0.15);
+}
+function updateUnder(dt) {
+  cat.t += dt;
+  const t = cat.t, hz = cat.hz;
+  if (cat.s === 'underIn') {
+    const u = clamp(t / 0.45, 0, 1), e = smooth(0, 1, u);
+    cat.p.x = lerp(cat.x0, UNDER_X1, e); cat.p.z = lerp(cat.z0, hz, e); cat.y = 0;
+    cat.sy = lerp(1, 0.52, smooth(0, 0.8, u)); cat.sxz = lerp(1, 1.28, smooth(0, 0.8, u));
+    cat.hid = u > 0.3;
+    if (u >= 1) { setState('under'); cat.sy = 0.52; cat.sxz = 1.28; cat.hid = true; abilityUsed('sideboard'); }
+    return;
+  }
+  if (cat.s === 'under') {
+    cat.hid = true; cat.sy = 0.52; cat.sxz = 1.28; cat.p.x = UNDER_X1; cat.p.z = hz; cat.y = 0; cat.speed = 0;
+    fpTurn(dt);
+    if (!inp.joy) cat.joyArmed = true;
+    else if (cat.joyArmed && inp.on) startUnderOut();
+    return;
+  }
+  // underOut: slide back out from under the sideboard and stand up
+  const u = clamp(t / 0.4, 0, 1), e = smooth(0, 1, u);
+  cat.p.x = lerp(UNDER_X1, cat.lx, e); cat.p.z = lerp(hz, cat.lz, e); cat.y = 0;
+  cat.sy = lerp(0.52, 1, smooth(0.15, 1, u)); cat.sxz = lerp(1.28, 1, smooth(0.15, 1, u));
+  cat.hid = u < 0.6;
+  if (u >= 1) { setState('free'); cat.sy = cat.sxz = 1; cat.life = 0; cat.lifeStage = 0; jiggle(0.1); }
 }
 
 // ---------- C: stretch up a stool leg onto the rung ----------

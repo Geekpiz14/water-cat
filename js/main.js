@@ -97,6 +97,7 @@ function updateFx(dt) {
 }
 function update(dt) {
   T += dt;
+  uWaterT.value = T;   // water-skin glints flow with game time
   if (S.state === 'home') return;   // stage menu is up: the world stays frozen behind it
   if (S.state === 'play' || S.state === 'caught') tickStage(dt);
   if (S.state === 'home') return;
@@ -202,9 +203,9 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 // ================= stages, missions & home =================
-const homeEl = $('home'), stagesEl = $('stages'), hudSt = $('hudSt'), hudT = $('hudT'), hudMis = $('mis');
+const homeEl = $('home'), stagesEl = $('stages'), hudSt = $('hudSt'), hudT = $('hudT'), hudB = $('hudB'), hudMis = $('mis');
 let cleared = loadCleared(), storyCtx = null, audioOn = false;   // cleared = how many stages are beaten (stage i opens when i <= cleared)
-const ABIL_IDS = ['glass', 'gap', 'puddle', 'ice', 'stool', 'split'];
+const ABIL_IDS = ['glass', 'gap', 'puddle', 'ice', 'stool', 'split', 'bowl', 'sniff', 'trash', 'sideboard'];
 function loadCleared() { try { const n = parseInt(localStorage.getItem('jc-clear'), 10); return n > 0 ? Math.min(n, STAGES.length) : 0; } catch (_) { return 0; } }
 function saveCleared(n) { try { localStorage.setItem('jc-clear', String(n)); } catch (_) { /* private mode: progress lasts this session only */ } }
 function fmtTime(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
@@ -261,7 +262,13 @@ function checkClimb() {
   }
 }
 function tickStage(dt) {
-  if (S.winT > 0) {   // both missions done: a short beat, then the clear screen
+  if (S.state === 'play' && S.boost > 0) S.boost = Math.max(0, S.boost - dt);   // sniff speed boost runs out
+  if (hudB) {
+    const on = S.boost > 0, txt = on ? '빠름 ' + Math.ceil(S.boost) + '초' : '';
+    if (hudB.textContent !== txt) hudB.textContent = txt;
+    hudB.hidden = !on;
+  }
+  if (S.winT > 0) {   // every mission done: a short beat, then the clear screen
     S.winT -= dt;
     if (S.winT <= 0) { S.winT = 0; stageClear(); }
     return;
@@ -281,29 +288,98 @@ function stageFail() {
   showHome(`시간 초과! 스테이지 ${st}의 미션을 다 하지 못했어요. 다시 도전해요.`);
   try { snd('caught', 0.55); } catch (_) {}
 }
-function showHome(msg) {
-  S.state = 'home';
-  clearInput();
-  document.body.classList.remove('play');
-  JC.hideLoad();
-  $('hMsg').textContent = msg || '';
+// home screen: panorama background (cover, panning across its width) + jelly UI art (number bubbles, arrows, START)
+const bgPan = $('bgPan'), bgImg = $('bgImg');
+let homeSel = 0;
+function fitHomeBg() {
+  if (!bgPan || !bgImg) return;
+  // the panorama is long (2172x724): keep its own ratio and pan across the whole strip, never squash it to the screen
+  const nw = bgImg.naturalWidth, nh = bgImg.naturalHeight, ar = nw > 0 && nh > 0 ? nw / nh : 2172 / 724;
+  const vw = innerWidth, vh = innerHeight;
+  let w, h;
+  if (vw / vh > ar) { w = vw; h = vw / ar; } else { h = vh; w = vh * ar; }
+  bgImg.style.width = w + 'px'; bgImg.style.height = h + 'px';
+  bgImg.style.left = ((vw - w) / 2) + 'px'; bgImg.style.top = ((vh - h) / 2) + 'px';
+  const px = Math.max(0, (w - vw) / 2);
+  bgPan.style.setProperty('--px', px.toFixed(1) + 'px');   // the image is centred: pan from +half to -half so it never leaves the screen
+  bgPan.style.setProperty('--pd', Math.max(18, Math.min(90, px / 32)).toFixed(1) + 's');   // calm pan speed however long the strip is
+}
+if (bgImg && !bgImg.complete) bgImg.addEventListener('load', () => { if (!homeEl.hidden) fitHomeBg(); });
+addEventListener('resize', () => { if (!homeEl.hidden) fitHomeBg(); });
+function renderHome() {
   stagesEl.textContent = '';
   STAGES.forEach((st, i) => {
     const done = i < cleared, open = i <= cleared;
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'sBtn' + (done ? ' done' : '') + (open ? '' : ' locked'); b.disabled = !open;
-    const mis = st.missions.map(id => `<span class="sMis">${MISSIONS[id].name}</span>`).join('');
-    b.innerHTML = `<span class="sNo">${String(i + 1).padStart(2, '0')}</span>` +
-      `<span class="sMain"><span class="sName">스테이지 ${i + 1}<em>${done ? '클리어' : open ? '도전' : '잠김'}</em></span><span class="sMisList">${mis}</span></span>` +
-      `<span class="sMeta"><b>${st.time}초</b><span>쥐 ${st.mice}마리</span><span>속도 ×${st.spd.toFixed(1)}</span></span>`;
-    b.addEventListener('click', () => startGame(i));
+    b.type = 'button';
+    b.className = 'sNo' + (done ? ' done' : '') + (open ? '' : ' locked') + (i === homeSel ? ' on' : '');
+    b.disabled = !open;
+    b.setAttribute('aria-label', `스테이지 ${i + 1}${done ? ' 클리어' : open ? '' : ' 잠김'}`);
+    b.setAttribute('aria-pressed', i === homeSel ? 'true' : 'false');
+    if (i < 5) { const im = document.createElement('img'); im.src = `assets/${i + 1}.png`; im.alt = ''; b.appendChild(im); }
+    else b.textContent = String(i + 1);
+    b.addEventListener('click', () => { if (homeSel !== i) { homeSel = i; renderHome(); } });
     stagesEl.appendChild(b);
   });
+  const st = STAGES[homeSel], open = homeSel <= cleared, done = homeSel < cleared;
+  $('hStName').textContent = `스테이지 ${homeSel + 1}`;
+  const badge = $('hBadge');
+  badge.textContent = done ? '클리어' : open ? '도전' : '잠김';
+  badge.className = 'hBadge' + (done ? ' done' : open ? '' : ' locked');
+  $('hMeta').textContent = `${st.time}초 · 쥐 ${st.mice}마리 · 속도 ×${st.spd.toFixed(1)}`;
+  $('hMisList').innerHTML = st.missions.map(id => `<span class="sMis">${MISSIONS[id].name}</span>`).join('');
+  $('hStart').disabled = !open;
+  $('hPrev').disabled = homeSel <= 0;
+  $('hNext').disabled = homeSel >= STAGES.length - 1;
+}
+// cat skin: jelly (default black) or water; every jelly-based material shares the same skin switch
+let waterSkin = false;
+try { waterSkin = localStorage.getItem('jc-skin') === 'water'; } catch (_) {}
+function renderSkinButtons() {
+  for (const b of document.querySelectorAll('.skBtn')) b.setAttribute('aria-pressed', (b.dataset.skin === 'water') === waterSkin ? 'true' : 'false');
+}
+function applySkin() {
+  for (const s of skinMats) {
+    const m = s.m;
+    m.color.setHex(waterSkin ? s.wc : s.jc);
+    m.envMapIntensity = waterSkin ? s.we : s.je;
+    if (m.transparent !== waterSkin) { m.transparent = waterSkin; m.needsUpdate = true; }
+  }
+  uWater.value = waterSkin ? 1 : 0;
+  renderSkinButtons();
+}
+function setSkin(on) {
+  on = !!on;
+  if (on === waterSkin) return;
+  waterSkin = on;
+  try { localStorage.setItem('jc-skin', waterSkin ? 'water' : 'jelly'); } catch (_) {}
+  applySkin();
+}
+for (const b of document.querySelectorAll('.skBtn')) b.addEventListener('click', () => setSkin(b.dataset.skin === 'water'));
+function showHome(msg) {
+  S.state = 'home';
+  if (document.pointerLockElement) document.exitPointerLock();   // home: the mouse is free
+  clearInput();
+  document.body.classList.remove('play');
+  JC.hideLoad();
+  applySkin();
+  $('hMsg').textContent = msg || '';
+  homeSel = Math.min(cleared, STAGES.length - 1);
+  renderHome();
+  fitHomeBg();
   homeEl.hidden = false;
   if (!raf && !document.hidden) { lastT = performance.now(); raf = requestAnimationFrame(frame); }
-  const next = stagesEl.children[Math.min(cleared, STAGES.length - 1)];
-  if (next && !next.disabled) next.focus({ preventScroll: true });
+  const sb = $('hStart');
+  if (!sb.disabled) sb.focus({ preventScroll: true });
 }
+$('hPrev').addEventListener('click', () => { if (homeSel > 0) { homeSel--; renderHome(); } });
+$('hNext').addEventListener('click', () => { if (homeSel < STAGES.length - 1) { homeSel++; renderHome(); } });
+$('hStart').addEventListener('click', () => { if (homeSel <= cleared) startGame(homeSel); });
+addEventListener('keydown', e => {
+  if (homeEl.hidden) return;
+  if (e.key === 'ArrowLeft') { if (homeSel > 0) { homeSel--; renderHome(); } }
+  else if (e.key === 'ArrowRight') { if (homeSel < STAGES.length - 1) { homeSel++; renderHome(); } }
+});
 function startGame(i = 0) {
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
@@ -313,6 +389,7 @@ function startGame(i = 0) {
   hudSt.textContent = `스테이지 ${i + 1}`;
   hudT.classList.remove('low');
   homeEl.hidden = true;
+  applySkin();
   document.body.classList.add('play');
   onResize();
   resetWorld();
@@ -326,7 +403,7 @@ function startGame(i = 0) {
 $('mHome').addEventListener('click', () => { setPaused(false); showHome(''); });
 
 // small handle for testing in the console (hidden pane: drive frames with step())
-window.__jc = { S, cat, mouse, mice, get mouseSpawns() { return mouseSpawns; }, cam, fx, renderer, camera, scene, K, inp, mouths, perches, legs, tunnels, sb, spot, sfx, inPuddle,
+window.__jc = { S, cat, mouse, mice, get mouseSpawns() { return mouseSpawns; }, cam, fx, renderer, camera, scene, K, inp, mouths, perches, legs, tunnels, sb, spot, sfx, inPuddle, setSkin, get waterSkin() { return waterSkin; }, colliders: { boxes, circles },
   topH, floorH, surfH, climbSpots, startGame, triggerCaught, refreshMissions, stageFail, abilityUsed, climbReached, decoyBitten, bl,
   get view() { return viewI; }, set view(v) { viewI = ((v % VIEWS.length) + VIEWS.length) % VIEWS.length; },
   get frames() { return frames; },

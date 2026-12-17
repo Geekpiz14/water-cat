@@ -166,6 +166,7 @@ function emit(k, x, y, z, vx, vy, vz, s0, s1, life, r, g, b, a, grav, drag) {
   pLife[i] = life; pAge[i] = 0; pG[i] = grav; pDr[i] = drag || 0;
 }
 function emitDrops(x, y, z, n, spd, up, r, g, b, size) {   // little jelly / water droplets flung out
+  if (uWater.value > 0.5 && r < 0.2) { r = 0.35; g = 0.68; b = 0.98; }   // water skin: blue splashes instead of dark jelly drops
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, s = spd * (0.4 + Math.random() * 0.8);
     emit(1, x, y, z, Math.cos(a) * s, up * (0.5 + Math.random()), Math.sin(a) * s, size * (0.7 + Math.random() * 0.6), size * 0.6, 0.5 + Math.random() * 0.4, r, g, b, 1, 2.6, 0.5);
@@ -240,6 +241,7 @@ function buildAbilityMeshes(liqMat) {
   // flat and seen at grazing angles, so tame the fresnel reflection or it reads as a silver puddle, not a black cat
   const blobMat = liqMat.clone(); blobMat.onBeforeCompile = liqMat.onBeforeCompile;
   blobMat.clearcoat = 0.3; blobMat.specularIntensity = 0.45; blobMat.envMapIntensity = 0.09; blobMat.roughness = 0.16;
+  skinMats.push({ m: blobMat, jc: 0x040203, wc: 0x2374b4, je: 0.09, we: 0.42 });   // puddle / tunnel blob follows the cat skin
   blob = new THREE.Mesh(makeLiquidBlobGeo(), blobMat); blob.visible = false; blob.frustumCulled = false; scene.add(blob);
   peyeMat = new THREE.MeshBasicMaterial({ map: eyeMat.map, transparent: true, alphaTest: 0.04, depthWrite: true, toneMapped: false, opacity: 0 });
   peyes = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), peyeMat); peyes.rotation.order = 'YXZ'; peyes.renderOrder = 2;

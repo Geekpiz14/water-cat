@@ -1,6 +1,6 @@
 'use strict';
 // ================= situational abilities: spots, prompts, actions =================
-const SP_GLASS = 1, SP_GAP = 2, SP_PUD = 3, SP_ICE = 4, SP_STOOL = 5;
+const SP_GLASS = 1, SP_GAP = 2, SP_PUD = 3, SP_ICE = 4, SP_STOOL = 5, SP_BOWL = 6, SP_TRASH = 7, SP_UNDER = 8;
 const spot = { kind: 0, i: -1 };
 function spotDist(kind, i) {
   switch (kind) {
@@ -9,6 +9,9 @@ function spotDist(kind, i) {
     case SP_PUD: return inPuddle(cat.p.x, cat.p.z, 0.004) ? 0 : 9;
     case SP_ICE: return Math.hypot(cat.p.x - FRIDGE_X, cat.p.z - FRIDGE_Z);
     case SP_STOOL: return Math.hypot(cat.p.x - legs[i].x, cat.p.z - legs[i].z) / LEG_REACH * SPOT_R;
+    case SP_BOWL: return cat.bowl ? 9 : Math.max(0, Math.hypot(cat.p.x - BOWL_X, cat.p.z - BOWL_Z) - BOWL_R) / BOWL_REACH * SPOT_R;
+    case SP_TRASH: return Math.max(0, Math.hypot(cat.p.x - TRASH_X, cat.p.z - TRASH_Z) - TRASH_R) / TRASH_REACH * SPOT_R;
+    case SP_UNDER: return (cat.p.x > 1.62 && cat.p.x < 2.06 && cat.p.z > UNDER_Z0 && cat.p.z < UNDER_Z1 && cat.y < 0.05) ? 0 : 9;
   }
   return 9;
 }
@@ -22,6 +25,9 @@ function findSpot() {
   if (bd >= SPOT_R && inPuddle(cat.p.x, cat.p.z, 0.004)) { spot.kind = SP_PUD; spot.i = 0; bd = 0; }
   tryS(SP_ICE, 0);
   for (let i = 0; i < legs.length; i++) tryS(SP_STOOL, i);
+  tryS(SP_BOWL, 0);
+  tryS(SP_TRASH, 0);
+  tryS(SP_UNDER, 0);
 }
 function splitReady() {
   return S.splitCd <= 0 && !cat.hid;   // F works anywhere on the floor; the cooldown is the only limit
@@ -34,6 +40,9 @@ const ICONS = {
   split: '<svg viewBox="0 0 20 20"><circle cx="6" cy="6.5" r="2.6"/><circle cx="14" cy="6.5" r="2.6"/><circle cx="6" cy="14" r="2.6"/><circle cx="14" cy="14" r="2.6"/></svg>',
   ladder: '<svg viewBox="0 0 20 20"><path d="M7 2.5v15.5M13 2.5v15.5"/><path d="M7 6h6M7 9.5h6M7 13h6M7 16.5h6"/></svg>',
   stretch: '<svg viewBox="0 0 20 20"><path d="M10 2v16"/><path d="M6.5 5.5L10 2l3.5 3.5"/><path d="M4 18h12"/><rect x="7.6" y="7" width="4.8" height="9" rx="2.4"/></svg>',
+  bowl: '<svg viewBox="0 0 20 20"><path d="M3 9h14a7 7 0 0 1-14 0z"/><path d="M6 16.5h8"/><path d="M10 3v2.2M7 4.2l1 1.6M13 4.2l-1 1.6"/></svg>',
+  trash: '<svg viewBox="0 0 20 20"><path d="M5 6h10l-.8 11H5.8z"/><path d="M4 6h12M8 3.5h4"/><path d="M8.5 9v5M11.5 9v5"/></svg>',
+  under: '<svg viewBox="0 0 20 20"><path d="M2.5 4.5h15v3h-15z"/><path d="M4.5 7.5v8.5M15.5 7.5v8.5"/><circle cx="10" cy="11.5" r="1.7"/><path d="M6.8 15.5c1.6-1.3 4.8-1.3 6.4 0"/></svg>',
 };
 const AB = {   // act: the BIND action whose key shows on the pill (E = interaction, F = split)
   glassIn: { act: 'act', w: 0, t: '유리잔 속으로 숨기', ic: ICONS.glass },
@@ -46,6 +55,11 @@ const AB = {   // act: the BIND action whose key shows on the pill (E = interact
   stretch: { act: 'act', w: 0, t: '길게 늘어나 오르기', ic: ICONS.stretch },
   perchOut: { act: 'act', w: 0, t: '아래로 내려가기', ic: ICONS.stretch },
   ladder: { act: 'jump', w: 0, t: '사다리 한 칸 오르기', ic: ICONS.ladder },
+  bowlSniff: { act: 'act', w: 0, t: '밥그릇 냄새 맡기', ic: ICONS.bowl },
+  trashIn: { act: 'act', w: 0, t: '쓰레기통에 숨기', ic: ICONS.trash },
+  trashOut: { act: 'act', w: 0, t: '쓰레기통에서 나오기', ic: ICONS.trash },
+  underIn: { act: 'act', w: 0, t: '사이드보드 밑에 숨기', ic: ICONS.under },
+  underOut: { act: 'act', w: 0, t: '사이드보드 밑에서 나오기', ic: ICONS.under },
 };
 const pills = [];
 for (let i = 0; i < 2; i++) {
@@ -89,6 +103,9 @@ function updatePrompts() {
         else if (spot.kind === SP_PUD) sp = 'puddleIn';
         else if (spot.kind === SP_ICE) sp = 'ice';
         else if (spot.kind === SP_STOOL) sp = 'stretch';
+        else if (spot.kind === SP_BOWL) sp = 'bowlSniff';
+        else if (spot.kind === SP_TRASH) sp = 'trashIn';
+        else if (spot.kind === SP_UNDER) sp = 'underIn';
         else if (ladderEntry() >= 0) sp = 'ladder';
         if (splitReady()) { a = 'split'; b = sp; } else a = sp;
         break;
@@ -97,6 +114,8 @@ function updatePrompts() {
       case 'puddle': a = 'puddleOut'; break;
       case 'perch': a = 'perchOut'; break;
       case 'ladder': a = 'ladder'; break;
+      case 'trash': a = 'trashOut'; break;
+      case 'under': a = 'underOut'; break;
     }
   }
   if (b && pills[0].cur === b) { const q = a; a = b; b = q; }   // keep a pill in its slot when the other one comes or goes
@@ -121,5 +140,10 @@ function doAbility(id) {
     case 'stretch': if (cat.s === 'free') { findSpot(); if (spot.kind === SP_STOOL) startStretch(spot.i); } break;
     case 'perchOut': if (cat.s === 'perch') startDrop(); break;
     case 'ladder': startJump(); break;
+    case 'bowlSniff': if (cat.s === 'free') { findSpot(); if (spot.kind === SP_BOWL) startSniffBowl(); } break;
+    case 'trashIn': if (cat.s === 'free') { findSpot(); if (spot.kind === SP_TRASH) startTrashIn(); } break;
+    case 'trashOut': if (cat.s === 'trash') startTrashOut(); break;
+    case 'underIn': if (cat.s === 'free') { findSpot(); if (spot.kind === SP_UNDER) startUnderIn(); } break;
+    case 'underOut': if (cat.s === 'under') startUnderOut(); break;
   }
 }

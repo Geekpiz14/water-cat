@@ -23,23 +23,35 @@ const sunDir = sun.position.clone().normalize();
 
 // ================= materials =================
 const uSunView = { value: new THREE.Vector3(0, 0, 1) };
+// cat skins: uWater = 0 is the black jelly cat, 1 is the clear water cat. Every material cloned from `jelly` shares these uniforms.
+const uWater = { value: 0 }, uWaterT = { value: 0 };
+const skinMats = [];   // { m, jc, wc, je, we }: material, jelly colour/env, water colour/env (colours are hex, env is envMapIntensity)
 const jelly = new THREE.MeshPhysicalMaterial({
   color: 0x0b0809, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.85,
 });
 jelly.onBeforeCompile = sh => {
-  sh.uniforms.uSunView = uSunView;
-  sh.fragmentShader = 'uniform vec3 uSunView;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
+  sh.uniforms.uSunView = uSunView; sh.uniforms.uWater = uWater; sh.uniforms.uWaterT = uWaterT;
+  sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'uniform vec3 uSunView;\nuniform float uWater;\nuniform float uWaterT;\nvarying vec3 vWPos;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
   {
     vec3 vdir = normalize(vViewPosition);
     float nv = clamp(dot(normal, vdir), 0.0, 1.0);
     float rim = pow(1.0 - nv, 2.6);
     float thin = pow(1.0 - nv, 1.4);
     float back = pow(clamp(dot(-vdir, uSunView), 0.0, 1.0), 2.0);
-    outgoingLight += vec3(0.62, 0.27, 0.07) * (rim * 0.32 + back * thin * 0.9);
-    outgoingLight += vec3(0.10, 0.04, 0.012) * (0.25 + 0.75 * thin) * 0.25;
+    vec3 jl = vec3(0.62, 0.27, 0.07) * (rim * 0.32 + back * thin * 0.9) + vec3(0.10, 0.04, 0.012) * (0.25 + 0.75 * thin) * 0.25;
+    // water skin: cool fresnel rims, bright edges and slow glints drifting over the body
+    float fr = pow(1.0 - nv, 2.2);
+    float ripple = sin(vWPos.y * 150.0 + uWaterT * 4.2 + vWPos.x * 55.0 + sin(vWPos.z * 80.0 + uWaterT * 2.2) * 1.3);
+    float glint = pow(max(0.0, ripple), 9.0);
+    vec3 wl = vec3(0.10, 0.42, 0.72) * (rim * 0.55 + back * thin * 0.45)
+            + vec3(0.72, 0.90, 1.0) * (pow(fr, 2.0) * 0.6 + glint * (0.25 + 0.75 * rim) * 1.5);
+    outgoingLight += mix(jl, wl, uWater);
+    diffuseColor.a = mix(1.0, mix(0.58, 0.94, fr), uWater);
   }
   #include <opaque_fragment>`);
 };
+skinMats.push({ m: jelly, jc: 0x0b0809, wc: 0x2f8fd8, je: 0.85, we: 1.5 });
 
 function glassMat(a0, a1, rim) {
   const m = new THREE.MeshStandardMaterial({

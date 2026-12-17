@@ -3,12 +3,12 @@
 let B, phi0 = 0, glassX = 0, glassZ = 0, catSpawnX = 0, catSpawnZ = 0, mouseSpawnX = 0, mouseSpawnZ = 0;
 const boxes = [], circles = [];
 let catRoot, catModel, mouseRoot, catAnim, mouseAnim, liquid, eyes, eyeMat, shCat, shMouse, eyeAnchor, chestBone, chestRestY = 0;
-const S = { state: 'load', fade: 0, grace: 0, ct: 0, respawned: false, splitCd: 0, stage: 0, left: 0, spd: 1, shown: -1, mouseCount: 1,
+const S = { state: 'load', fade: 0, grace: 0, ct: 0, respawned: false, splitCd: 0, boost: 0, stage: 0, left: 0, spd: 1, shown: -1, mouseCount: 1,
   mis: [], used: {}, climbed: {}, decoyed: false, winT: 0, ev: 0, d0: { x: 0, y: 0, z: 0 } };   // stage: index into STAGES; left: seconds left; spd: mouse speed scale; mis: stage missions
 const cat = { p: new THREE.Vector3(), y: 0, yaw: 0, tYaw: 0, dx: 0, dz: 1, speed: 0, dec: 0.4, runI: false, back: false, s: 'free', t: 0, ev: 0, vis: true, k: 1,
   x0: 0, z0: 0, y0: 0, arcH: 0.08, lx: 0, lz: 0, life: 0, lifeStage: 0, lifeT: 0, lifeWait: 0, joyArmed: false,
   // ability shape + state: squash (sy, sxz), body stretch (sz, chest), pitch about a pivot (pz), jiggle, hidden-from-mouse flag
-  sy: 1, sxz: 1, sz: 1, chest: 1, pitch: 0, roll: 0, pz: 0, jA: 0, jT: 9, hid: false,
+  sy: 1, sxz: 1, sz: 1, chest: 1, pitch: 0, roll: 0, pz: 0, jA: 0, jT: 9, hid: false, bowl: false,
   ab: -1, gd: 0, gdir: 1, push: 0, vx: 0, vz: 0, spin: 0, iceYaw: 0, dripT: 0, dripS: 0,
   px: 0, pz2: 0, py: 0, perchYaw: 0, perchOut: 0, climbYaw: 0, climbD: 0, fx: 0, fz: 0 };
 const mice = [];
@@ -20,7 +20,7 @@ const fx = { liq: 0, eyes: 0, blink: 0, blinkT: 3, blinkS: 1, vig: 0, hb: 0, vig
   dim: 0, dimShown: 0, eg: 0, egShown: 0, ei: 0, eiShown: 0 };
 const cam = { phi: 0, d: 0.22, h: 0.06, l: 0.026, dEff: 0.22, px: 0, pz: 0, shake: 0,
   bphi: 0, bel: 0, R: 0.22, tpO: 0, yo: 0, yoT: 0, po: 0, poT: 0, fpw: 0, fpP: 0, fpPT: 0, fpYo: 0, fpYoT: 0,
-  ex: 0, ey: 0.03, ez: 0, eyaw: 0, as: 0, asPhi: 0, lift: 0, sf: 0, fov: CAM_FOV, near: TP_NEAR, bob: 0 };
+  ex: 0, ey: 0.03, ez: 0, eyaw: 0, as: 0, asPhi: 0, lift: 0, sf: 0, tsf: 0, bsf: 0, fov: CAM_FOV, near: TP_NEAR, bob: 0 };
 let viewI = 0, T = 0;
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3(), look = new THREE.Vector3();
 const tpPos = new THREE.Vector3(), tpLook = new THREE.Vector3(), fpPos = new THREE.Vector3(), fpLook = new THREE.Vector3();
@@ -90,6 +90,27 @@ function topH(x, z) {   // height of the furniture top at x,z (0 if none)
 function surfH(x, z, y) {
   const f = floorH(x, z), t = topH(x, z);
   return t > f && t <= y + STEP_UP ? t : f;
+}
+// cat bowl (lying on its side, mouth toward the room): the cat walks in through the mouth and stands on the inner floor
+function bowlProj(x, z) { return (x - BOWL_X) * BOWL_UX + (z - BOWL_Z) * BOWL_UZ; }
+function bowlLat(x, z) { return (x - BOWL_X) * BOWL_VX + (z - BOWL_Z) * BOWL_VZ; }
+function bowlIn(x, z) {   // in the mouth corridor or inside the bowl: the bowl's collider lets the cat through here
+  const pr = bowlProj(x, z), lat = bowlLat(x, z);
+  return pr > -BOWL_CAV - 0.005 && pr < BOWL_MOUTH + 0.07 && Math.abs(lat) < 0.045;
+}
+function bowlSurfH(x, z) {   // 0 = not in the bowl; otherwise the height of the inner floor (a trough along the bowl's axis)
+  const pr = bowlProj(x, z), lat = bowlLat(x, z);
+  if (pr < -BOWL_CAV || pr > BOWL_MOUTH + 0.02 || Math.abs(lat) > BOWL_CAV) return 0;
+  const l = Math.min(Math.abs(lat), BOWL_CAV);
+  return BOWL_AXIS_Y - Math.sqrt(Math.max(0, BOWL_IN_R * BOWL_IN_R - l * l));
+}
+function bowlClamp(p) {   // inside the bowl the inner wall keeps the cat on the inner floor (no walking through the bowl)
+  const dx = p.x - BOWL_X, dz = p.z - BOWL_Z;
+  if (dx * dx + dz * dz > BOWL_R * BOWL_R) return;
+  const pr = dx * BOWL_UX + dz * BOWL_UZ, lat = dx * BOWL_VX + dz * BOWL_VZ;
+  if (Math.abs(lat) > 0.05 || pr < -BOWL_CAV - 0.01 || pr > BOWL_MOUTH + 0.08) return;
+  const l = clamp(lat, -0.042, 0.042), q = clamp(pr, -BOWL_CAV + 0.006, BOWL_MOUTH + 0.08);
+  if (l !== lat || q !== pr) { p.x = BOWL_X + BOWL_UX * q + BOWL_VX * l; p.z = BOWL_Z + BOWL_UZ * q + BOWL_VZ * l; }
 }
 
 // ================= puddle area mask (rasterised from the GlassPuddle mesh, 1 cm cells) =================
@@ -161,7 +182,7 @@ function inPud(x, z) {
 function inPuddle(x, z, r) { return inPud(x, z) && inPud(x + r, z) && inPud(x - r, z) && inPud(x, z + r) && inPud(x, z - r); }
 
 // ================= collision =================
-function collide(p, r, skipLegs) {
+function collide(p, r, skipLegs, walkIn) {
   for (let it = 0; it < 2; it++) {
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i], rx = p.x - b.x, rz = p.z - b.z;
@@ -180,6 +201,7 @@ function collide(p, r, skipLegs) {
     for (let i = 0; i < circles.length; i++) {
       const c = circles[i];
       if (skipLegs && c.leg) continue;
+      if (walkIn && c.bowl && bowlIn(p.x, p.z)) continue;   // the cat walks in through the bowl's mouth; the bowl's walls still block it
       const dx = p.x - c.x, dz = p.z - c.z, rr = c.r + r, d2 = dx * dx + dz * dz;
       if (d2 >= rr * rr) continue;
       const d = Math.sqrt(d2);

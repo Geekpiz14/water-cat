@@ -53,7 +53,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (code === 'Escape') { e.preventDefault(); if (!e.repeat && JC.started && S.state === 'play') setPaused(!paused); return; }
-  if (!JC.started || paused) return;
+  if (!JC.started || paused || S.state !== 'play') return;   // keys only drive the cat while a stage is running (not on the home screen)
   const dir = dirOf(code);
   if (dir) { e.preventDefault(); K[dir] = 1; return; }
   const a = actOf(code);
