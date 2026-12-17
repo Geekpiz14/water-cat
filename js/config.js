@@ -31,7 +31,6 @@ const MISSIONS = {
   ice: { name: '얼음 고양이 되기', need: 1 },
   stool: { name: '스툴 가로대 오르기', need: 1 },
   split: { name: '분열하기', need: 1 },
-  bowl: { name: '밥그릇에 들어가기', need: 1 },
   sniff: { name: '밥그릇 냄새 맡기', need: 1 },
   trash: { name: '쓰레기통에 숨기', need: 1 },
   sideboard: { name: '사이드보드 밑에 숨기', need: 1 },
@@ -39,7 +38,7 @@ const MISSIONS = {
 };
 // stages: clear every mission before `time` seconds run out; `mice` = number of mice (3 in stage 1, more each stage); `spd` scales every mouse speed
 const STAGES = [
-  { time: 75, mice: 3, spd: 1.05, missions: ['table', 'bowl', 'sniff', 'interact3'] },
+  { time: 75, mice: 3, spd: 1.05, missions: ['table', 'sniff', 'interact3'] },
   { time: 85, mice: 4, spd: 1.12, missions: ['chair', 'split', 'puddle', 'interact4'] },
   { time: 95, mice: 5, spd: 1.2, missions: ['bench', 'ice', 'gap', 'trash', 'interact5'] },
   { time: 110, mice: 6, spd: 1.3, missions: ['allClimb', 'stool', 'sideboard', 'decoy', 'glass', 'interact6'] },

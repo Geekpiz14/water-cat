@@ -61,7 +61,7 @@ body.paused .menuBtn{display:none}
 body.play .hud{display:flex}
 .hudTop{display:inline-flex;align-items:baseline;gap:10px;padding:7px 13px;border-radius:12px;background:rgba(20,12,7,.62);box-shadow:inset 0 0 0 1px rgba(255,244,227,.12);color:#fff4e3;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 #hudB{font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:#ffd34d;color:#3a2600;letter-spacing:-.01em;white-space:nowrap}
-#hudB[hidden]{display:none}
+#hudB.off{background:rgba(255,244,227,.16);color:#fff4e3;font-weight:700;opacity:.8}
 .hudTop span{font-size:12px;font-weight:700;letter-spacing:.04em;color:#ffd08a}
 .hudTop b{font-size:20px;line-height:1;font-variant-numeric:tabular-nums}
 .hudTop b.low{color:#ff8474;animation:hudLow .8s ease-in-out infinite}

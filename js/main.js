@@ -263,10 +263,10 @@ function checkClimb() {
 }
 function tickStage(dt) {
   if (S.state === 'play' && S.boost > 0) S.boost = Math.max(0, S.boost - dt);   // sniff speed boost runs out
-  if (hudB) {
-    const on = S.boost > 0, txt = on ? '빠름 ' + Math.ceil(S.boost) + '초' : '';
+  if (hudB) {   // speed badge: yellow while the sniff boost runs, dimmed when there is no boost
+    const on = S.boost > 0, txt = on ? '빠름 ' + Math.ceil(S.boost) + '초' : '빠름 없음';
     if (hudB.textContent !== txt) hudB.textContent = txt;
-    hudB.hidden = !on;
+    hudB.classList.toggle('off', !on);
   }
   if (S.winT > 0) {   // every mission done: a short beat, then the clear screen
     S.winT -= dt;

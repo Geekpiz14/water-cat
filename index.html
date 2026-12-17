@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>액체 고양이</title>
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
 </script>
@@ -23,7 +23,7 @@
 <div class="load" id="load"><div class="bar"><i id="lb"></i></div></div>
 <button class="menuBtn" id="menuBtn" type="button" aria-label="메뉴 열기 (Esc)">메뉴</button>
 <div class="hud" id="hud" aria-hidden="true">
-  <div class="hudTop"><span id="hudSt">스테이지 1</span><b id="hudT">0:00</b><b id="hudB" hidden></b></div>
+  <div class="hudTop"><span id="hudSt">스테이지 1</span><b id="hudT">0:00</b><b id="hudB" class="off">빠름 없음</b></div>
   <ul class="mis" id="mis"></ul>
 </div>
 <div class="menu" id="menu" role="dialog" aria-modal="true" aria-labelledby="mTitle" hidden>
@@ -74,7 +74,7 @@
 <script src="js/loader.js?v=7"></script>
 
 <script type="module" src="js/vendor.js?v=6"></script>
-<script defer src="js/config.js?v=12"></script>
+<script defer src="js/config.js?v=13"></script>
 <script defer src="js/render.js?v=8"></script>
 <script defer src="js/world.js?v=10"></script>
 <script defer src="js/audio.js?v=6"></script>
@@ -85,6 +85,6 @@
 <script defer src="js/cat.js?v=10"></script>
 <script defer src="js/mouse.js?v=6"></script>
 <script defer src="js/camera.js?v=14"></script>
-<script defer src="js/main.js?v=12"></script>
+<script defer src="js/main.js?v=13"></script>
 </body>
 </html>
