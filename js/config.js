@@ -24,7 +24,7 @@ const MISSIONS = {
   interact4: { name: '상호작용 4가지', need: 4 },
   interact5: { name: '상호작용 5가지', need: 5 },
   interact6: { name: '상호작용 6가지', need: 6 },
-  interactAll: { name: '모든 상호작용 해보기', need: 10 },
+  interactAll: { name: '모든 상호작용 해보기', need: 9 },
   glass: { name: '유리잔에 숨기', need: 1 },
   gap: { name: '틈새로 이동하기', need: 1 },
   puddle: { name: '물웅덩이에 녹기', need: 1 },
